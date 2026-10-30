@@ -1,0 +1,2 @@
+# The IBM MQ client maps MQ CipherSpecs to IBM JSSE names by default; this JVM (Temurin) uses Oracle JSSE names.
+-Dcom.ibm.mq.cfg.useIBMCipherMappings=false

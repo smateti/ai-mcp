@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<server description="MDB consumer with an activation-spec liveness probe (IBM MQ, mutual TLS)">
+
+    <featureManager>
+        <feature>microProfile-6.1</feature>
+        <feature>appSecurity-5.0</feature>
+        <feature>messaging-3.1</feature>
+        <feature>mdb-4.0</feature>
+        <feature>transportSecurity-1.0</feature>
+        <feature>restConnector-2.0</feature>
+    </featureManager>
+
+    <!-- Connection to IBM MQ. Every value can be overridden with an environment variable of the same name. -->
+    <variable name="MQ_HOST" defaultValue="localhost"/>
+    <variable name="MQ_PORT" defaultValue="31414"/>
+    <variable name="MQ_QMGR" defaultValue="QM1"/>
+    <variable name="MQ_QUEUE" defaultValue="HEALTH.QUEUE"/>
+    <variable name="MQ_CHANNEL" defaultValue="HEALTH.SVRCONN"/>
+    <variable name="MQ_SSL_PEER" defaultValue="CN=localhost,O=MQDemo"/>
+    <variable name="MQ_CIPHER" defaultValue="TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"/>
+    <variable name="MDB_MAX_CONCURRENCY" defaultValue="10"/>
+    <!-- ${server.config.dir} is target/liberty/wlp/usr/servers/defaultServer; seven levels up is the ws22 folder. -->
+    <variable name="CERT_DIR" defaultValue="${server.config.dir}/../../../../../../../certs/healthapp"/>
+    <variable name="MQ_RA" defaultValue="${server.config.dir}/../../../../../../../mq/client/wmq.jakarta.jmsra.rar"/>
+
+    <!-- Admin credentials for the JMX REST connector (used by mdb-control.* and by mq-console-app to pause/resume) -->
+    <quickStartSecurity userName="admin" userPassword="admin123"/>
+
+    <httpEndpoint id="defaultHttpEndpoint" host="*"
+                  httpPort="${default.http.port}"
+                  httpsPort="${default.https.port}"/>
+
+    <!-- Inbound HTTPS (JMX REST connector) keeps Liberty's self-signed certificate. -->
+    <keyStore id="defaultKeyStore" password="liberty123"/>
+    <ssl id="defaultSSLConfig" keyStoreRef="defaultKeyStore"/>
+
+    <!-- Outbound TLS to MQ: this server's client certificate (alias healthapp) + trust in the demo CA. -->
+    <keyStore id="mqKeys"  location="${CERT_DIR}/keystore.p12"   type="PKCS12" password="changeit"/>
+    <keyStore id="mqTrust" location="${CERT_DIR}/truststore.p12" type="PKCS12" password="changeit"/>
+    <ssl id="mqSSL" keyStoreRef="mqKeys" trustStoreRef="mqTrust" clientKeyAlias="healthapp"
+         sslProtocol="TLSv1.2" enabledCiphers="${MQ_CIPHER}"/>
+    <sslDefault sslRef="defaultSSLConfig" outboundSSLRef="mqSSL"/>
+
+    <!-- IBM MQ Jakarta resource adapter -->
+    <resourceAdapter id="mqRA" location="${MQ_RA}"/>
+
+    <jmsQueue id="healthJmsQueue" jndiName="jms/HealthQueue">
+        <properties.mqRA baseQueueName="${MQ_QUEUE}" baseQueueManagerName="${MQ_QMGR}"/>
+    </jmsQueue>
+
+    <jmsConnectionFactory id="healthJmsCF" jndiName="jms/HealthConnectionFactory">
+        <properties.mqRA transportType="CLIENT" hostName="${MQ_HOST}" port="${MQ_PORT}"
+                         queueManager="${MQ_QMGR}" channel="${MQ_CHANNEL}"
+                         sslCipherSuite="${MQ_CIPHER}" sslPeerName="${MQ_SSL_PEER}"/>
+    </jmsConnectionFactory>
+
+    <!-- id must be <appName>/<MDB name>. The liveness check looks this endpoint up as
+         mdb-health-app#mdb-health-app.war#HealthConsumerMDB (see microprofile-config.properties). -->
+    <jmsActivationSpec id="mdb-health-app/HealthConsumerMDB" maxEndpoints="${MDB_MAX_CONCURRENCY}">
+        <properties.mqRA transportType="CLIENT" hostName="${MQ_HOST}" port="${MQ_PORT}"
+                         queueManager="${MQ_QMGR}" channel="${MQ_CHANNEL}"
+                         destinationRef="healthJmsQueue" destinationType="jakarta.jms.Queue"
+                         sslCipherSuite="${MQ_CIPHER}" sslPeerName="${MQ_SSL_PEER}"
+                         maxPoolDepth="${MDB_MAX_CONCURRENCY}"/>
+    </jmsActivationSpec>
+
+    <webApplication location="mdb-health-app.war" contextRoot="/"/>
+</server>
